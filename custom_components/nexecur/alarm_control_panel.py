@@ -21,11 +21,13 @@ from .const import (
     CONF_ID_SITE,
     CONF_PHONE,
     CONF_ACCOUNT,
+    CONF_SITE_ID,
     CONF_DISARM_CODE,
     CONF_ARM_CODE,
     CONF_INVERT_STATUS,
     ALARM_VERSION_VIDEOFIED,
     ALARM_VERSION_HIKVISION,
+    ALARM_VERSION_MAPROTECTION,
 )
 from .alarm_mapping import (
     PANEL_CAMERA_DETECTION,
@@ -33,16 +35,24 @@ from .alarm_mapping import (
     PANEL_DISCONNECTED,
     PANEL_TRIGGERED_RESTORED,
     hikvision_panel_state,
+    maprotection_panel_state,
     resolve_videofied_arm_status,
     videofied_panel_state,
 )
 from .nexecur_api import NexecurClient, NexecurError
 from .nexecur_api_hikvision import NexecurHikvisionClient, NexecurError as HikvisionError
+from .nexecur_api_maprotection import (
+    NexecurMaProtectionClient,
+    ARM_MODE_TO_STATE,
+    SITE_STATE_OFF,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
-# Type alias for both client types
-NexecurClientType = Union[NexecurClient, NexecurHikvisionClient]
+# Type alias for all client types
+NexecurClientType = Union[
+    NexecurClient, NexecurHikvisionClient, NexecurMaProtectionClient
+]
 
 
 async def async_setup_entry(
@@ -78,6 +88,10 @@ class NexecurAlarmEntity(CoordinatorEntity, AlarmControlPanelEntity):
             identifier = entry.data.get(CONF_ACCOUNT) or entry.data.get(CONF_PHONE, "unknown")
             self._attr_unique_id = f"nexecur_hikvision_{identifier}"
             self._identifier = identifier
+        elif alarm_version == ALARM_VERSION_MAPROTECTION:
+            identifier = entry.data.get(CONF_SITE_ID, "unknown")
+            self._attr_unique_id = f"nexecur_maprotection_{identifier}"
+            self._identifier = identifier
         else:
             identifier = entry.data.get(CONF_ID_SITE, "unknown")
             self._attr_unique_id = f"nexecur_{identifier}"
@@ -97,6 +111,13 @@ class NexecurAlarmEntity(CoordinatorEntity, AlarmControlPanelEntity):
         # Hikvision panels typically support both modes
         if self._alarm_version == ALARM_VERSION_HIKVISION:
             return AlarmControlPanelEntityFeature.ARM_HOME | AlarmControlPanelEntityFeature.ARM_AWAY
+
+        # Ma Protection sites expose full arming and a night mode.
+        if self._alarm_version == ALARM_VERSION_MAPROTECTION:
+            return (
+                AlarmControlPanelEntityFeature.ARM_AWAY
+                | AlarmControlPanelEntityFeature.ARM_NIGHT
+            )
 
         # Videofied: full arming is always available, the two partial modes
         # only when the site exposes them.
@@ -134,6 +155,8 @@ class NexecurAlarmEntity(CoordinatorEntity, AlarmControlPanelEntity):
 
         if self._alarm_version == ALARM_VERSION_HIKVISION:
             state = hikvision_panel_state(status)
+        elif self._alarm_version == ALARM_VERSION_MAPROTECTION:
+            state = maprotection_panel_state(status)
         else:
             state = videofied_panel_state(status, self._invert_status)
         return AlarmControlPanelState(state) if state else None
@@ -171,6 +194,13 @@ class NexecurAlarmEntity(CoordinatorEntity, AlarmControlPanelEntity):
                 "manufacturer": "Nexecur (Hikvision)",
                 "name": "Nexecur Alarm",
                 "model": "Hikvision AX PRO",
+            }
+        if self._alarm_version == ALARM_VERSION_MAPROTECTION:
+            return {
+                "identifiers": {(DOMAIN, f"maprotection_{self._identifier}")},
+                "manufacturer": "Nexecur",
+                "name": "Nexecur Alarm",
+                "model": "Ma Protection Maison",
             }
         return {
             "identifiers": {(DOMAIN, str(self._identifier))},
@@ -231,6 +261,10 @@ class NexecurAlarmEntity(CoordinatorEntity, AlarmControlPanelEntity):
                     await self._client.async_set_armed_away()
                 else:
                     await self._client.async_set_armed_home()
+            elif self._alarm_version == ALARM_VERSION_MAPROTECTION:
+                await self._client.async_set_site_state(
+                    ARM_MODE_TO_STATE.get(mode, SITE_STATE_OFF)
+                )
             else:
                 data = self.coordinator.data or {}
                 status = resolve_videofied_arm_status(

@@ -33,8 +33,14 @@ from .const import (
     CONF_USER_INFO,
     CONF_API_DOMAIN,
     CONF_INVERT_STATUS,
+    CONF_USERNAME,
+    CONF_SITE_ID,
+    CONF_CLIENT_SECRET,
+    CONF_PHONE_ID,
+    CONF_REFRESH_TOKEN,
     ALARM_VERSION_VIDEOFIED,
     ALARM_VERSION_HIKVISION,
+    ALARM_VERSION_MAPROTECTION,
 )
 from .device_removal import is_stale_sub_device
 from .nexecur_api import NexecurAuthError, NexecurClient, NexecurError
@@ -44,6 +50,7 @@ from .nexecur_api_hikvision import (
     NexecurError as HikvisionError,
     NexecurMfaRequired,
 )
+from .nexecur_api_maprotection import NexecurMaProtectionClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,8 +60,10 @@ SCAN_INTERVAL = timedelta(seconds=30)
 # they would end up exposed in entity state attributes
 SENSITIVE_RAW_KEYS = {"token", "password", "pin", "salt", "pwd", "sessionId", "session_id"}
 
-# Type alias for both client types
-NexecurClientType = Union[NexecurClient, NexecurHikvisionClient]
+# Type alias for all client types
+NexecurClientType = Union[
+    NexecurClient, NexecurHikvisionClient, NexecurMaProtectionClient
+]
 
 
 def _get_alarm_version(entry: ConfigEntry) -> str:
@@ -67,7 +76,14 @@ def _get_alarm_version(entry: ConfigEntry) -> str:
 # They change on their own during normal operation, so a change to one of them
 # must not be mistaken for the user editing the entry.
 SESSION_KEYS = frozenset(
-    {CONF_FEATURE_CODE, CONF_SESSION_ID, CONF_RF_SESSION_ID, CONF_USER_INFO, CONF_API_DOMAIN}
+    {
+        CONF_FEATURE_CODE,
+        CONF_SESSION_ID,
+        CONF_RF_SESSION_ID,
+        CONF_USER_INFO,
+        CONF_API_DOMAIN,
+        CONF_REFRESH_TOKEN,
+    }
 )
 
 
@@ -102,6 +118,18 @@ def _persist_session(
     if all(entry.data.get(k) == v for k, v in fresh.items()):
         return
     hass.config_entries.async_update_entry(entry, data={**entry.data, **fresh})
+
+
+def _persist_maprotection_token(
+    hass: HomeAssistant, entry: ConfigEntry, client: NexecurMaProtectionClient
+) -> None:
+    """Keep the stored OAuth refresh token current when it rotates."""
+    token = client.refresh_token
+    if not token or entry.data.get(CONF_REFRESH_TOKEN) == token:
+        return
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_REFRESH_TOKEN: token}
+    )
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -150,6 +178,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "Nexecur Hikvision setup: session=%s account=%s",
             "obtained" if client.token else "missing",
             account[:4] + "***" if account else "",
+        )
+    elif alarm_version == ALARM_VERSION_MAPROTECTION:
+        client = NexecurMaProtectionClient(
+            username=entry.data[CONF_USERNAME],
+            password=entry.data[CONF_PASSWORD],
+            phone_id=entry.data[CONF_PHONE_ID],
+            site_id=entry.data[CONF_SITE_ID],
+            client_secret=entry.data.get(CONF_CLIENT_SECRET, ""),
+            device_name=entry.data.get(CONF_DEVICE_NAME, "Home Assistant"),
+            session=session,
+            refresh_token=entry.data.get(CONF_REFRESH_TOKEN, ""),
+        )
+        await client.async_login()
+        _persist_maprotection_token(hass, entry, client)
+        _LOGGER.debug(
+            "Nexecur Ma Protection setup: token=%s site=%s",
+            "obtained" if client.token else "missing",
+            entry.data.get(CONF_SITE_ID),
         )
     else:
         # Videofied client (default)
@@ -244,6 +290,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # copy current or the next restart falls back to a full login.
             if alarm_version == ALARM_VERSION_HIKVISION:
                 _persist_session(hass, entry, client)
+            elif alarm_version == ALARM_VERSION_MAPROTECTION:
+                _persist_maprotection_token(hass, entry, client)
 
             return data
         except NexecurMfaRequired as err:
