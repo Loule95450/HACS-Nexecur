@@ -12,10 +12,11 @@
 [![Ajouter à HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Loule95450&repository=homeassistant-nexecur&category=integration)
 [![Ajouter l'intégration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=nexecur)
 
-Integration Home Assistant non-officielle pour les systèmes d'alarme **Nexecur**. Cette intégration supporte les deux versions d'alarme :
+Integration Home Assistant non-officielle pour les systèmes d'alarme **Nexecur**. Elle prend en charge les trois applications Nexecur :
 
-- **Videofied** (ancienne version)
-- **Hikvision AX PRO** (nouvelle version via GuardingVision Cloud)
+- **Mon Nexecur** : centrales Videofied (ancienne version)
+- **Nexecur Protection** : centrales Hikvision AX PRO (via GuardingVision Cloud)
+- **Ma Protection Maison** : offre Crédit Agricole / Nexecur
 
 ---
 
@@ -25,14 +26,22 @@ Integration Home Assistant non-officielle pour les systèmes d'alarme **Nexecur*
 - Entité `alarm_control_panel` reflétant tous les statuts de la centrale :
   désarmé, armement en cours, armé, **intrusion en cours**, centrale déconnectée
 - Armement total, partiel 1 (Home) et partiel 2 (Night, Videofied)
+- Armement total et de nuit (Ma Protection Maison)
 - Désarmement depuis Home Assistant
 - Polling automatique du statut (toutes les 30 secondes)
 
-### Caméras (Videofied uniquement)
+### Caméras (Mon Nexecur / Videofied)
 - Entités switch pour activer les flux caméra ("Allumer [Nom Caméra]")
 - Entités camera pour visualiser les flux RTSP
 - Découverte automatique des nouvelles caméras
 - Désactivation automatique après 30 secondes (limitation API)
+
+### Ma Protection Maison
+- Température du site
+- Périphériques radio (détecteurs, sirènes, lecteur de badge) : connectivité,
+  batterie faible, inhibition et force du signal
+- Caméras : flux vidéo à la demande et image d'aperçu
+- Session conservée et renouvelée entre les redémarrages de Home Assistant
 
 ---
 
@@ -81,17 +90,18 @@ Ce bouton ouvre le dépôt dans HACS sur **votre** instance. Cliquez ensuite sur
 
 ### Étape 1 : Choix de la version
 
-Lors de l'ajout de l'intégration, sélectionnez votre version d'alarme :
+Lors de l'ajout de l'intégration, choisissez l'application que vous utilisez sur votre téléphone :
 
-| Version | Description | Identifiants |
-|---------|-------------|--------------|
-| **Videofied** | Ancienne version Nexecur | ID site + PIN de l'application **Mon Nexecur** |
-| **Hikvision** | Nouvelle version (AX PRO, GuardingVision) | Téléphone ou email + mot de passe du **compte Cloud** |
+| Application | Centrale | Identifiants |
+|-------------|----------|--------------|
+| **Mon Nexecur (Videofied)** | Ancienne version Nexecur | ID site + PIN de l'application **Mon Nexecur** |
+| **Nexecur Protection (Hikvision)** | AX PRO, GuardingVision | Téléphone ou email + mot de passe du **compte Cloud** |
+| **Ma Protection Maison** | Offre Crédit Agricole / Nexecur | Email + mot de passe de l'application **Ma Protection Maison** |
 
-> **Les deux versions ne partagent aucun compte.** Ce sont deux services
+> **Les trois applications ne partagent aucun compte.** Ce sont trois services
 > différents. Des identifiants parfaitement valides sur l'un sont *inconnus* sur
-> l'autre : si la connexion échoue avec « Ce compte est inconnu », vous avez
-> choisi la mauvaise version.
+> les autres : si la connexion échoue avec « Ce compte est inconnu », vous avez
+> choisi la mauvaise application.
 
 ---
 
@@ -132,6 +142,22 @@ Choisissez votre méthode de connexion :
 
 ---
 
+### Configuration Ma Protection Maison
+
+| Champ | Description |
+|-------|-------------|
+| `Identifiant (email)` | Email du compte Ma Protection Maison |
+| `Mot de passe` | Mot de passe de l'application |
+| `Secret client` | Laissez vide, sauf indication contraire |
+| `Nom de l'appareil` | Optionnel (défaut: "Home Assistant") |
+| `Code de désactivation` / `Code d'activation` | Optionnels, demandés dans Home Assistant pour désarmer / armer |
+
+Aucun ID site ni PIN n'est demandé. Si votre compte gère plusieurs sites, une
+étape supplémentaire vous demande lequel contrôler : ajoutez l'intégration une
+fois par site.
+
+---
+
 ## Entités créées
 
 ### Panneau d'alarme
@@ -144,11 +170,15 @@ Choisissez votre méthode de connexion :
 - `disarmed` : Désarmé
 - `armed_away` : Armement total
 - `armed_home` : Armement partiel 1 (SP1)
-- `armed_night` : Armement partiel 2 (SP2, Videofied)
+- `armed_night` : Armement partiel 2 (SP2, Videofied) ou armement de nuit (Ma Protection Maison)
 - `arming` : Armement en cours
 - `triggered` : **Intrusion en cours**
 - `unknown` : La centrale ne renvoie pas d'information d'armement
 - `unavailable` : La centrale est déconnectée du cloud
+
+> **Ma Protection Maison** n'a que trois états : désarmé, armement total et
+> armement de nuit. Il n'y a pas de mode « Domicile » distinct : le service
+> `alarm_arm_home` arme en mode nuit.
 
 > Un statut que la centrale ne documente pas n'est **jamais** affiché comme
 > `disarmed` : montrer « désarmé » pendant une intrusion empêcherait toute
@@ -179,6 +209,19 @@ Choisissez votre méthode de connexion :
 | Entité | Description |
 |--------|-------------|
 | `camera.nexecur_camera_[id]_[serial]` | Flux vidéo RTSP |
+
+### Ma Protection Maison
+
+| Entité | Description |
+|--------|-------------|
+| `sensor` Température | Température du site |
+| `sensor` Signal | Force du signal radio de chaque périphérique |
+| `binary_sensor` Connectivité | Le périphérique est joignable |
+| `binary_sensor` Batterie faible | La pile du périphérique est à changer |
+| `binary_sensor` Inhibé | Le périphérique est exclu de la surveillance |
+| `camera` | Flux vidéo à la demande et image d'aperçu |
+
+Chaque périphérique apparaît comme un appareil distinct, rattaché au site.
 
 ---
 
@@ -237,6 +280,7 @@ automation:
 
 - **Videofied** : Vérifiez l'ID site et le PIN
 - **Hikvision** : Vérifiez le numéro/email et le mot de passe Cloud
+- **Ma Protection Maison** : Vérifiez l'email et le mot de passe de l'application
 - Assurez-vous d'utiliser les mêmes identifiants que l'application mobile Nexecur
 
 ### « Ce compte est inconnu du cloud Hikvision »
@@ -264,9 +308,15 @@ Configurer**. L'intégration se recharge toute seule.
 
 ### Les caméras ne s'affichent pas
 
-- Les caméras ne sont disponibles que pour la version **Videofied**
-- Activez le switch correspondant pour voir le flux
-- Le flux expire après 30 secondes (limitation API)
+- Les caméras sont disponibles pour **Mon Nexecur (Videofied)** et **Ma Protection Maison**, pas pour Nexecur Protection (Hikvision)
+- Videofied : activez le switch correspondant pour voir le flux ; il expire après 30 secondes (limitation API)
+
+### Ma Protection Maison : à tester en conditions réelles
+
+La prise en charge de Ma Protection Maison n'a pas encore été testée sur une
+installation réelle. Certaines requêtes (commande d'armement, caméras) sont
+déduites de l'application. Si quelque chose ne fonctionne pas, ouvrez une issue
+avec les logs de débogage de l'intégration.
 
 ### Erreur "请输入正确的用户名或密码"
 
@@ -289,6 +339,7 @@ L'intégration interroge l'API toutes les 30 secondes. Attendez le prochain cycl
 |---------|----------|------------------|
 | Videofied | API Nexecur propriétaire | Token + hachage salé |
 | Hikvision | `apiieu.guardingvision.com` | MD5 + Digest Auth ISAPI |
+| Ma Protection Maison | `front.maprotectionmaison.fr` | OpenID Connect (Keycloak), refresh token |
 
 ### Statuts de la centrale
 
@@ -308,9 +359,40 @@ L'intégration interroge l'API toutes les 30 secondes. Attendez le prochain cycl
 Si chez vous l'armement total correspond à SP1 et non au statut 1, activez
 l'option **« Inverser le statut »** dans les options de l'intégration.
 
+Ma Protection Maison renvoie un état texte :
+
+| État du site | État Home Assistant |
+|--------------|---------------------|
+| `INACTIV` | `disarmed` |
+| `ACTIV` | `armed_away` |
+| `NIGHT` | `armed_night` |
+
 ---
 
 ## Changelog
+
+### Version 5.1.1
+
+- **Options** : enregistrer les options supprimait le code de désarmement, et il
+  était impossible d'en saisir un premier. Le code de désarmement reste verrouillé
+  une fois défini ; le code d'armement se modifie à tout moment (vide = retiré).
+- **Démarrage** : une coupure réseau ou un service indisponible au démarrage
+  relance la configuration automatiquement au lieu de laisser l'intégration en
+  échec. Un mot de passe refusé affiche une erreur claire.
+- Mots de passe, secret client et codes d'alarme masqués pendant la saisie.
+- L'activation d'un flux caméra qui échoue est signalée dans l'interface.
+- Chaque release fournit un `nexecur.zip` : HACS affiche le nombre de
+  téléchargements. Icônes livrées avec l'intégration (dossier `brand/`).
+- Le dépôt s'appelle désormais **homeassistant-nexecur**. Les anciens liens
+  redirigent automatiquement.
+
+### Version 5.1.0
+
+- Prise en charge de **Ma Protection Maison** : panneau d'alarme (armement total,
+  armement de nuit, désarmement), température du site, périphériques radio
+  (connectivité, batterie faible, inhibition, force du signal) et caméras.
+- À la configuration, l'application se choisit par son nom : « Mon Nexecur »,
+  « Nexecur Protection » ou « Ma Protection Maison ».
 
 ### Version 5.0.1
 
