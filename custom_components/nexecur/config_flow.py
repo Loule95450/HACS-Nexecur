@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
@@ -23,8 +25,14 @@ from .const import (
     CONF_DISARM_CODE,
     CONF_ARM_CODE,
     CONF_INVERT_STATUS,
+    CONF_USERNAME,
+    CONF_SITE_ID,
+    CONF_CLIENT_SECRET,
+    CONF_PHONE_ID,
+    CONF_REFRESH_TOKEN,
     ALARM_VERSION_VIDEOFIED,
     ALARM_VERSION_HIKVISION,
+    ALARM_VERSION_MAPROTECTION,
     LOGIN_METHOD_PHONE,
     LOGIN_METHOD_EMAIL,
 )
@@ -33,8 +41,10 @@ from .nexecur_api import (
     NexecurClient,
     NexecurAuthError,
     NexecurAccountLockedError,
+    NexecurError,
     NexecurUnavailableError,
 )
+from .nexecur_api_maprotection import NexecurMaProtectionClient
 
 # Masked input: secrets must not show in clear text while typed or in screenshots.
 SECRET = selector.TextSelector(
@@ -46,8 +56,9 @@ VERSION_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_ALARM_VERSION, default=ALARM_VERSION_VIDEOFIED): vol.In(
             {
-                ALARM_VERSION_VIDEOFIED: "Videofied (ancienne version)",
-                ALARM_VERSION_HIKVISION: "Hikvision (nouvelle version)",
+                ALARM_VERSION_VIDEOFIED: "Mon Nexecur (Videofied)",
+                ALARM_VERSION_HIKVISION: "Nexecur Protection (Hikvision)",
+                ALARM_VERSION_MAPROTECTION: "Ma Protection Maison",
             }
         ),
     }
@@ -95,6 +106,18 @@ HIKVISION_EMAIL_SCHEMA = vol.Schema(
         vol.Required(CONF_PASSWORD): SECRET,
         vol.Optional(CONF_SSID, default=""): str,
         vol.Optional(CONF_DEVICE_NAME, default="Home Assistant"): str,
+    }
+)
+
+# Step 2c: Ma Protection credentials
+MAPROTECTION_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_USERNAME): str,
+        vol.Required(CONF_PASSWORD): str,
+        vol.Optional(CONF_CLIENT_SECRET, default=""): str,
+        vol.Optional(CONF_DEVICE_NAME, default="Home Assistant"): str,
+        vol.Optional(CONF_DISARM_CODE): str,
+        vol.Optional(CONF_ARM_CODE): str,
     }
 )
 
@@ -152,6 +175,7 @@ class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._alarm_version: str = ""
         self._login_method: str = ""
         self._data: dict = {}
+        self._sites: dict = {}
 
     async def async_step_user(self, user_input=None):
         """Step 1: Choose alarm version."""
@@ -162,6 +186,8 @@ class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             if self._alarm_version == ALARM_VERSION_VIDEOFIED:
                 return await self.async_step_videofied()
+            elif self._alarm_version == ALARM_VERSION_MAPROTECTION:
+                return await self.async_step_maprotection()
             else:
                 return await self.async_step_hikvision_method()
 
@@ -339,6 +365,92 @@ class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="hikvision_email",
             data_schema=HIKVISION_EMAIL_SCHEMA,
             errors=errors,
+        )
+
+    async def async_step_maprotection(self, user_input=None):
+        """Step 2c: Configure a Ma Protection account."""
+        errors = {}
+        if user_input is not None:
+            # One stable phoneId per install, generated once.
+            phone_id = self._data.get(CONF_PHONE_ID) or uuid.uuid4().hex
+            client = NexecurMaProtectionClient(
+                username=user_input[CONF_USERNAME],
+                password=user_input[CONF_PASSWORD],
+                phone_id=phone_id,
+                client_secret=user_input.get(CONF_CLIENT_SECRET, ""),
+                device_name=user_input.get(CONF_DEVICE_NAME, "Home Assistant"),
+                session=async_get_clientsession(self.hass),
+            )
+            try:
+                await client.async_login()
+                sites = await client.async_get_sites()
+            except NexecurAuthError:
+                errors["base"] = "auth"
+            except NexecurError:
+                errors["base"] = "service_unavailable"
+            except Exception:
+                errors["base"] = "unknown"
+            else:
+                if not sites:
+                    errors["base"] = "no_sites"
+                else:
+                    # Keep the credentials, the generated phoneId and the fresh
+                    # refresh token so the entry survives restarts.
+                    self._data.update(
+                        {
+                            CONF_USERNAME: user_input[CONF_USERNAME],
+                            CONF_PASSWORD: user_input[CONF_PASSWORD],
+                            CONF_ACCOUNT: user_input[CONF_USERNAME],
+                            CONF_CLIENT_SECRET: user_input.get(CONF_CLIENT_SECRET, ""),
+                            CONF_DEVICE_NAME: user_input.get(
+                                CONF_DEVICE_NAME, "Home Assistant"
+                            ),
+                            CONF_PHONE_ID: phone_id,
+                            CONF_REFRESH_TOKEN: client.refresh_token,
+                        }
+                    )
+                    if user_input.get(CONF_DISARM_CODE):
+                        self._data[CONF_DISARM_CODE] = user_input[CONF_DISARM_CODE]
+                    if user_input.get(CONF_ARM_CODE):
+                        self._data[CONF_ARM_CODE] = user_input[CONF_ARM_CODE]
+
+                    self._sites = {
+                        site["siteId"]: site.get("name") or site["siteId"]
+                        for site in sites
+                        if site.get("siteId")
+                    }
+                    if len(self._sites) == 1:
+                        site_id = next(iter(self._sites))
+                        return await self._create_maprotection_entry(site_id)
+                    return await self.async_step_maprotection_site()
+
+        return self.async_show_form(
+            step_id="maprotection",
+            data_schema=MAPROTECTION_SCHEMA,
+            errors=errors,
+        )
+
+    async def async_step_maprotection_site(self, user_input=None):
+        """Pick which site to control when the account has several."""
+        if user_input is not None:
+            return await self._create_maprotection_entry(user_input[CONF_SITE_ID])
+
+        return self.async_show_form(
+            step_id="maprotection_site",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_SITE_ID): vol.In(self._sites)}
+            ),
+        )
+
+    async def _create_maprotection_entry(self, site_id: str):
+        """Finalise a Ma Protection entry for the chosen site."""
+        self._data[CONF_SITE_ID] = site_id
+        await self.async_set_unique_id(f"maprotection_{site_id}")
+        self._abort_if_unique_id_configured()
+        name = self._sites.get(site_id, site_id)
+        return self.async_create_entry(
+            title=f"Nexecur Ma Protection {name}",
+            data=self._data,
         )
 
     async def async_step_reauth(self, entry_data):
