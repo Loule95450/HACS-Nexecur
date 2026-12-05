@@ -291,10 +291,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # keep the previous values when a sub-call fails.
             if alarm_version == ALARM_VERSION_MAPROTECTION:
                 try:
-                    data["mp_devices"] = await client.async_get_devices()
+                    all_devices = await client.async_get_all_devices()
+                    data["mp_devices"] = [
+                        d for d in all_devices if d.get("isConnected")
+                    ]
+                    data["mp_cameras"] = client.filter_cameras(all_devices)
                 except (NexecurError, HikvisionError) as err:
                     _LOGGER.debug("Ma Protection devices unavailable: %s", err)
                     data.setdefault("mp_devices", [])
+                    data.setdefault("mp_cameras", [])
                 data["mp_temperature"] = await client.async_get_temperature()
 
             # The cloud rotates the session on every refresh; keep the stored
