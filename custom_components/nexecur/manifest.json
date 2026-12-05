@@ -5,9 +5,9 @@
     "@Loule95450"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/Loule95450/HACS-Nexecur",
+  "documentation": "https://github.com/Loule95450/home-assistant-nexecur",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/Loule95450/HACS-Nexecur/issues",
+  "issue_tracker": "https://github.com/Loule95450/home-assistant-nexecur/issues",
   "loggers": [
     "custom_components.nexecur"
   ],
