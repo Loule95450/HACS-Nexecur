@@ -6,6 +6,7 @@ from typing import Any, Union
 from homeassistant.components.switch import SwitchEntity, SwitchDeviceClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.event import async_call_later
@@ -18,8 +19,8 @@ from .const import (
     ALARM_VERSION_VIDEOFIED,
     ALARM_VERSION_HIKVISION,
 )
-from .nexecur_api import NexecurClient
-from .nexecur_api_hikvision import NexecurHikvisionClient
+from .nexecur_api import NexecurClient, NexecurError
+from .nexecur_api_hikvision import NexecurError as HikvisionError, NexecurHikvisionClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -191,63 +192,70 @@ class NexecurCameraStreamSwitch(CoordinatorEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the camera stream."""
-        _LOGGER.info("Activating camera stream for device %s", self._device_serial)
+        _LOGGER.debug("Activating camera stream for device %s", self._device_serial)
 
         try:
-            # Request stream from API
             stream_url = await self._client.async_get_stream(self._device_serial)
+        except (NexecurError, HikvisionError) as err:
+            raise HomeAssistantError(
+                f"Could not start the stream of camera {self._device_serial}: {err}"
+            ) from err
+        if not stream_url:
+            raise HomeAssistantError(
+                f"Nexecur returned no stream for camera {self._device_serial}"
+            )
 
-            if stream_url:
-                # Update coordinator data with the new stream
-                if not self.coordinator.data:
-                    self.coordinator.data = {}
+        # Update coordinator data with the new stream
+        if not self.coordinator.data:
+            self.coordinator.data = {}
 
-                if "stream_switches" not in self.coordinator.data:
-                    self.coordinator.data["stream_switches"] = {}
+        if "stream_switches" not in self.coordinator.data:
+            self.coordinator.data["stream_switches"] = {}
 
-                if "camera_streams" not in self.coordinator.data:
-                    self.coordinator.data["camera_streams"] = {}
+        if "camera_streams" not in self.coordinator.data:
+            self.coordinator.data["camera_streams"] = {}
 
-                import time
-                current_time = time.time()
+        import time
+        current_time = time.time()
 
-                # Update switch state
-                self.coordinator.data["stream_switches"][self._device_serial] = {
-                    "is_on": True,
-                    "stream_url": stream_url,
-                    "last_activated": current_time,
-                    "expires_at": current_time + STREAM_AUTO_OFF_DELAY,
-                }
+        # Update switch state
+        self.coordinator.data["stream_switches"][self._device_serial] = {
+            "is_on": True,
+            "stream_url": stream_url,
+            "last_activated": current_time,
+            "expires_at": current_time + STREAM_AUTO_OFF_DELAY,
+        }
 
-                # Update camera stream data
-                self.coordinator.data["camera_streams"][self._device_serial] = {
-                    "stream_url": stream_url,
-                    "device_info": self._device_data.get("info", {}),
-                    "source": self._device_data.get("source"),
-                }
+        # Update camera stream data
+        self.coordinator.data["camera_streams"][self._device_serial] = {
+            "stream_url": stream_url,
+            "device_info": self._device_data.get("info", {}),
+            "source": self._device_data.get("source"),
+        }
 
-                _LOGGER.info("Camera stream activated for device %s", self._device_serial)
+        _LOGGER.debug("Camera stream activated for device %s", self._device_serial)
 
-                # Schedule auto-off after 30 seconds
-                if self._auto_off_timer:
-                    self._auto_off_timer()  # Cancel existing timer
+        # Schedule auto-off after 30 seconds
+        if self._auto_off_timer:
+            self._auto_off_timer()  # Cancel existing timer
 
-                self._auto_off_timer = async_call_later(
-                    self.hass, STREAM_AUTO_OFF_DELAY, self._async_auto_turn_off
-                )
-
-            else:
-                _LOGGER.warning("Failed to get stream URL for device %s", self._device_serial)
-
-        except Exception as err:
-            _LOGGER.error("Error activating stream for device %s: %s", self._device_serial, err)
+        self._auto_off_timer = async_call_later(
+            self.hass, STREAM_AUTO_OFF_DELAY, self._async_auto_turn_off
+        )
 
         # Update all entities
         self.coordinator.async_update_listeners()
 
+    async def async_will_remove_from_hass(self) -> None:
+        """Cancel a pending auto-off so it never fires after the entity is gone."""
+        if self._auto_off_timer:
+            self._auto_off_timer()
+            self._auto_off_timer = None
+        await super().async_will_remove_from_hass()
+
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the camera stream."""
-        _LOGGER.info("Deactivating camera stream for device %s", self._device_serial)
+        _LOGGER.debug("Deactivating camera stream for device %s", self._device_serial)
 
         # Cancel auto-off timer if running
         if self._auto_off_timer:
@@ -271,6 +279,6 @@ class NexecurCameraStreamSwitch(CoordinatorEntity, SwitchEntity):
 
     async def _async_auto_turn_off(self, *args) -> None:
         """Automatically turn off the switch after timeout."""
-        _LOGGER.info("Auto-turning off camera stream for device %s after %d seconds",
+        _LOGGER.debug("Auto-turning off camera stream for device %s after %d seconds",
                     self._device_serial, STREAM_AUTO_OFF_DELAY)
         await self.async_turn_off()

@@ -78,16 +78,15 @@
     "step": {
       "init": {
         "title": "Nexecur Options",
-        "description": "Manage alarm codes. Click Submit after changing an option to see additional fields.",
+        "description": "Manage alarm codes.",
         "data": {
-          "enable_disarm": "Enable disarm code",
-          "enable_arm": "Enable arm code",
           "disarm_code": "Disarm code",
-          "arm_code_separate": "Arm code (different)",
-          "use_same_code": "Use same code as disarm",
-          "disarm_info": "Disarm code status",
-          "arm_info": "Arm code status",
+          "arm_code": "Arm code",
           "invert_status": "Invert status (if SP1/SP2 inverted)"
+        },
+        "data_description": {
+          "disarm_code": "Once set, this code cannot be changed or removed without deleting the integration.",
+          "arm_code": "Can be changed at any time. Leave empty to remove it."
         }
       }
     }

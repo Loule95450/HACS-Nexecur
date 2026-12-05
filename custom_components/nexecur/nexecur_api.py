@@ -80,6 +80,8 @@ class NexecurClient:
         self._token: str = ""
         self._id_device: str = ""
         self._session: Optional[ClientSession] = session
+        # A session passed in belongs to Home Assistant: never close it.
+        self._owns_session = session is None
         # One alarm order at a time: two concurrent services must never race
         # on the same panel.
         self._command_lock = asyncio.Lock()
@@ -92,7 +94,7 @@ class NexecurClient:
         return self._session
 
     async def async_close(self) -> None:
-        if self._session and not self._session.closed:
+        if self._owns_session and self._session and not self._session.closed:
             await self._session.close()
 
     async def async_login(self) -> None:
