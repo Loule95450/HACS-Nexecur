@@ -25,12 +25,15 @@ from .const import (
     DOMAIN,
     CONF_PHONE,
     CONF_ACCOUNT,
+    CONF_SITE_ID,
     ALARM_VERSION_HIKVISION,
+    ALARM_VERSION_MAPROTECTION,
     DEVICE_TYPE_ZONE,
     DEVICE_TYPE_KEYPAD,
     DEVICE_TYPE_SIREN,
     DEVICE_TYPE_BASE,
 )
+from .maprotection_devices import peripheral_device_info, peripheral_name
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -118,6 +121,10 @@ async def async_setup_entry(
     data = hass.data[DOMAIN][entry.entry_id]
     coordinator = data["coordinator"]
     alarm_version = data.get("alarm_version")
+
+    if alarm_version == ALARM_VERSION_MAPROTECTION:
+        _setup_maprotection_sensors(entry, coordinator, async_add_entities)
+        return
 
     # Sub-device sensors are only available for Hikvision
     if alarm_version != ALARM_VERSION_HIKVISION:
@@ -446,3 +453,96 @@ class NexecurBaseStationSensor(CoordinatorEntity, SensorEntity):
         """Return True if entity is available."""
         # Base station is always available if coordinator has data
         return self.coordinator.data is not None
+
+
+# ---------------------------------------------------------------------------
+# Ma Protection sensors
+# ---------------------------------------------------------------------------
+def _setup_maprotection_sensors(entry, coordinator, async_add_entities) -> None:
+    """Create the site temperature sensor and a signal sensor per peripheral."""
+    site_id = entry.data.get(CONF_SITE_ID, "unknown")
+    created: set[str] = set()
+
+    @callback
+    def _add() -> None:
+        data = coordinator.data or {}
+        new: list[SensorEntity] = []
+
+        temp_uid = f"nexecur_maprotection_{site_id}_temperature"
+        if data.get("mp_temperature") is not None and temp_uid not in created:
+            created.add(temp_uid)
+            new.append(MaProtectionTemperatureSensor(coordinator, site_id))
+
+        for device in data.get("mp_devices", []):
+            device_id = device.get("deviceId")
+            if device_id is None or device.get("signalStrength") is None:
+                continue
+            uid = f"nexecur_maprotection_{site_id}_{device_id}_signal"
+            if uid not in created:
+                created.add(uid)
+                new.append(
+                    MaProtectionSignalSensor(coordinator, site_id, device_id)
+                )
+
+        if new:
+            async_add_entities(new)
+
+    _add()
+    entry.async_on_unload(coordinator.async_add_listener(_add))
+
+
+class MaProtectionTemperatureSensor(CoordinatorEntity, SensorEntity):
+    """Site temperature reported by the Ma Protection central unit."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Température"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, site_id: str) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"nexecur_maprotection_{site_id}_temperature"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, f"maprotection_{site_id}")},
+        }
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data or {}).get("mp_temperature")
+
+
+class MaProtectionSignalSensor(CoordinatorEntity, SensorEntity):
+    """Radio signal strength of a Ma Protection peripheral (raw 0-9)."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Signal"
+    _attr_icon = "mdi:signal"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, site_id: str, device_id: str) -> None:
+        super().__init__(coordinator)
+        self._site_id = site_id
+        self._device_id = device_id
+        self._attr_unique_id = f"nexecur_maprotection_{site_id}_{device_id}_signal"
+
+    def _device(self) -> dict | None:
+        for device in (self.coordinator.data or {}).get("mp_devices", []):
+            if device.get("deviceId") == self._device_id:
+                return device
+        return None
+
+    @property
+    def device_info(self):
+        device = self._device() or {"deviceId": self._device_id}
+        return peripheral_device_info(DOMAIN, self._site_id, device)
+
+    @property
+    def native_value(self):
+        device = self._device()
+        return device.get("signalStrength") if device else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._device() is not None
