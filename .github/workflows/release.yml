@@ -1,0 +1,21 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # HACS unpacks the zip straight into custom_components/nexecur, so the files sit at the zip root.
+      - name: Build nexecur.zip
+        run: cd custom_components/nexecur && zip -r "$GITHUB_WORKSPACE/nexecur.zip" . -x '*__pycache__*'
+      - name: Attach nexecur.zip to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" nexecur.zip --clobber
