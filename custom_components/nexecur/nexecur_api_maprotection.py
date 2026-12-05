@@ -75,6 +75,13 @@ STATE_TO_STATUS = {
     SITE_STATE_NIGHT: 3,
 }
 
+# Peripheral subtypes that carry a live video stream.
+CAMERA_SUBTYPES = {"cameraHd", "cameraSd"}
+# Resolution values requested from the camera endpoint (wire values inferred
+# from the app's CameraResolution enum).
+RESOLUTION_HD = "highDefinition"
+RESOLUTION_SD = "standardDefinition"
+
 
 class NexecurMaProtectionClient:
     """Minimal async client: authenticate, read site state, change it."""
@@ -287,6 +294,11 @@ class NexecurMaProtectionClient:
         """Disarm, or arm the whole site (used for away/disarm)."""
         await self.async_set_site_state(SITE_STATE_TOTAL if armed else SITE_STATE_OFF)
 
+    async def async_get_all_devices(self) -> List[Dict[str, Any]]:
+        """Return every device the site reports (peripherals and cameras)."""
+        data = await self._request("GET", f"/sites/{self._site_id}/devices")
+        return data if isinstance(data, list) else []
+
     async def async_get_devices(self) -> List[Dict[str, Any]]:
         """Return the site's radio peripherals (detectors, sirens, readers).
 
@@ -294,10 +306,41 @@ class NexecurMaProtectionClient:
         cards...); those report ``isConnected: false`` and carry no telemetry,
         so only the paired radio devices are kept.
         """
-        data = await self._request("GET", f"/sites/{self._site_id}/devices")
-        if not isinstance(data, list):
-            return []
-        return [d for d in data if d.get("isConnected")]
+        return [d for d in await self.async_get_all_devices() if d.get("isConnected")]
+
+    @staticmethod
+    def filter_cameras(devices: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Keep the devices that expose a video stream."""
+        return [d for d in devices if d.get("subType") in CAMERA_SUBTYPES]
+
+    async def async_get_camera_stream(
+        self, device_id: str, hd: bool = True
+    ) -> Dict[str, Any]:
+        """Request the live stream of a camera.
+
+        Returns the device dict, whose ``url`` is the stream (as played by the
+        app) and ``preview`` a still image. The path and resolution query are
+        inferred from the app and not verified against the live backend.
+        """
+        resolution = RESOLUTION_HD if hd else RESOLUTION_SD
+        data = await self._request(
+            "GET", f"/devices/{device_id}?resolution={resolution}"
+        )
+        return data if isinstance(data, dict) else {}
+
+    async def async_fetch_bytes(self, url: str) -> Optional[bytes]:
+        """Fetch a still-image URL with the authenticated headers."""
+        await self._ensure_token()
+        session = await self._session_ensure()
+        try:
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                async with session.get(url, headers=self._headers()) as resp:
+                    if resp.status < 200 or resp.status >= 300:
+                        resp.release()
+                        return None
+                    return await resp.read()
+        except (TimeoutError, ClientError):
+            return None
 
     async def async_get_temperature(self) -> Optional[float]:
         """Return the site temperature in °C, or None when unavailable."""
