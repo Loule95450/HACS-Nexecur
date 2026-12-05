@@ -33,6 +33,14 @@ HIKVISION_STATE_BY_STATUS = {
     2: "armed_away",
 }
 
+# "Ma Protection" sites expose three states, normalised to these integer codes
+# by the client (0 off, 1 total, 3 night).
+MAPROTECTION_STATE_BY_STATUS = {
+    0: "disarmed",
+    1: "armed_away",
+    3: "armed_night",
+}
+
 ARM_STATUS_BY_MODE = {
     "away": PANEL_ARMED_AWAY,
     "home": PANEL_ARMED_PARTIAL_1,
@@ -57,6 +65,11 @@ def videofied_panel_state(status: int, invert_status: bool = False) -> str | Non
 def hikvision_panel_state(status: int) -> str | None:
     """Return the Home Assistant state for a Hikvision panel status."""
     return HIKVISION_STATE_BY_STATUS.get(status)
+
+
+def maprotection_panel_state(status: int) -> str | None:
+    """Return the Home Assistant state for a Ma Protection site status."""
+    return MAPROTECTION_STATE_BY_STATUS.get(status)
 
 
 def resolve_videofied_arm_status(
