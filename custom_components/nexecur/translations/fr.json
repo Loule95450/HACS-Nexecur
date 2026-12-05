@@ -59,6 +59,30 @@
         "data": {
           "sms_code": "Code de vérification"
         }
+      },
+      "maprotection": {
+        "title": "Nexecur - Ma Protection Maison",
+        "description": "Renseignez vos identifiants de l'application Ma Protection",
+        "data": {
+          "username": "Identifiant (email)",
+          "password": "Mot de passe",
+          "client_secret": "Secret client (laisser vide si inconnu)",
+          "device_name": "Nom de l'appareil",
+          "disarm_code": "Code de désactivation (facultatif)",
+          "arm_code": "Code d'activation (facultatif)"
+        },
+        "data_description": {
+          "client_secret": "Laissez vide : le client « nx-api » est public dans la plupart des cas.",
+          "disarm_code": "Une fois défini, ce code ne pourra plus être modifié ou supprimé sans supprimer l'intégration.",
+          "arm_code": "Ce code peut être ajouté ou modifié à tout moment via les options."
+        }
+      },
+      "maprotection_site": {
+        "title": "Ma Protection Maison - Site",
+        "description": "Choisissez le site à contrôler",
+        "data": {
+          "site_id": "Site"
+        }
       }
     },
     "error": {
@@ -68,7 +92,8 @@
       "code_request_failed": "Impossible de demander un code de vérification au cloud. Réessayez dans quelques minutes.",
       "unknown_account": "Ce compte est inconnu du cloud Hikvision. Si vous utilisez l'application « Mon Nexecur », revenez en arrière et choisissez la version Videofied.",
       "account_locked": "Le compte Nexecur est temporairement verrouillé. Patientez avant de réessayer.",
-      "service_unavailable": "Le service Nexecur ou la centrale est indisponible. Réessayez plus tard."
+      "service_unavailable": "Le service Nexecur ou la centrale est indisponible. Réessayez plus tard.",
+      "no_sites": "Aucun site n'est associé à ce compte."
     },
     "abort": {
       "reauth_successful": "Home Assistant est maintenant autorisé sur votre compte Nexecur."
