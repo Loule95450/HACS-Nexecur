@@ -59,6 +59,30 @@
         "data": {
           "sms_code": "Verification code"
         }
+      },
+      "maprotection": {
+        "title": "Nexecur - Ma Protection Maison",
+        "description": "Enter your Ma Protection app credentials",
+        "data": {
+          "username": "Username (email)",
+          "password": "Password",
+          "client_secret": "Client secret (leave empty if unknown)",
+          "device_name": "Device name",
+          "disarm_code": "Disarm code (optional)",
+          "arm_code": "Arm code (optional)"
+        },
+        "data_description": {
+          "client_secret": "Leave empty: the \"nx-api\" client is public in most cases.",
+          "disarm_code": "Once set, this code cannot be changed or removed without deleting the integration.",
+          "arm_code": "This code can be added or changed anytime via the options."
+        }
+      },
+      "maprotection_site": {
+        "title": "Ma Protection Maison - Site",
+        "description": "Choose the site to control",
+        "data": {
+          "site_id": "Site"
+        }
       }
     },
     "error": {
@@ -68,7 +92,8 @@
       "code_request_failed": "Could not request a verification code from the cloud. Try again in a few minutes.",
       "unknown_account": "This account is unknown to the Hikvision cloud. If you use the “Mon Nexecur” app, go back and pick the Videofied version.",
       "account_locked": "The Nexecur account is temporarily locked. Wait before trying again.",
-      "service_unavailable": "The Nexecur service or the panel is unavailable. Try again later."
+      "service_unavailable": "The Nexecur service or the panel is unavailable. Try again later.",
+      "no_sites": "No site is associated with this account."
     },
     "abort": {
       "reauth_successful": "Home Assistant is now authorised on your Nexecur account."
