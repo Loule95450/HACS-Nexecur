@@ -1,6 +1,7 @@
 # Nexecur - Home Assistant Integration (HACS)
 
 ![GitHub release](https://img.shields.io/github/release/Loule95450/homeassistant-nexecur.svg)
+![Téléchargements](https://img.shields.io/github/downloads/Loule95450/homeassistant-nexecur/total.svg?label=t%C3%A9l%C3%A9chargements)
 ![Installations](https://img.shields.io/badge/dynamic/json?label=installations&query=%24.nexecur.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)
 ![GitHub repo size](https://img.shields.io/github/repo-size/Loule95450/homeassistant-nexecur.svg)
 ![GitHub License](https://img.shields.io/github/license/Loule95450/homeassistant-nexecur.svg)
