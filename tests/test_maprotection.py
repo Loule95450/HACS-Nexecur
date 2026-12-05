@@ -173,3 +173,68 @@ async def test_bad_credentials_raise_auth_error():
     client = _client(_AuthFail(), site_id="SITE_A")
     with pytest.raises(NexecurAuthError):
         await client.async_login()
+
+
+# --- device listing / temperature / peripheral helpers --------------------
+from maprotection_devices import (  # noqa: E402
+    peripheral_device_info,
+    peripheral_label,
+    peripheral_name,
+)
+
+DEVICES_RESPONSE = [
+    {"deviceId": "GW", "subType": "gateway", "isConnected": False},
+    {
+        "deviceId": "D1",
+        "subType": "magnetShockDetector",
+        "isConnected": True,
+        "levelBatteryIsHigh": True,
+        "isInhibited": False,
+        "signalStrength": 5,
+        "location": "cuisine",
+    },
+    {
+        "deviceId": "D2",
+        "subType": "smokeDetector",
+        "isConnected": True,
+        "levelBatteryIsHigh": False,
+        "isInhibited": None,
+        "signalStrength": 3,
+        "location": "escalier",
+    },
+]
+
+
+async def test_get_devices_keeps_only_connected_peripherals():
+    session = _FakeSession(request_payload=DEVICES_RESPONSE)
+    client = _client(session, site_id="SITE_A")
+    client._access_token = "AT"
+    client._access_expiry = time.monotonic() + 1000
+    devices = await client.async_get_devices()
+    ids = [d["deviceId"] for d in devices]
+    assert ids == ["D1", "D2"]  # gateway (isConnected False) dropped
+    assert session.calls[-1][1].endswith("/sites/SITE_A/devices")
+
+
+async def test_get_temperature_parses_and_tolerates_bad():
+    client = _client(_FakeSession(request_payload={"temperature": "21.0"}), site_id="A")
+    client._access_token = "AT"
+    client._access_expiry = time.monotonic() + 1000
+    assert await client.async_get_temperature() == 21.0
+
+    client2 = _client(_FakeSession(request_payload={"temperature": None}), site_id="A")
+    client2._access_token = "AT"
+    client2._access_expiry = time.monotonic() + 1000
+    assert await client2.async_get_temperature() is None
+
+
+def test_peripheral_label_and_name():
+    assert peripheral_label({"subType": "smokeDetector"}) == "Détecteur de fumée"
+    assert peripheral_label({"subType": "weird"}) == "weird"
+    assert peripheral_name(DEVICES_RESPONSE[1]) == "Détecteur d'ouverture cuisine"
+
+
+def test_peripheral_device_info_links_to_hub():
+    info = peripheral_device_info("nexecur", "SITE_A", DEVICES_RESPONSE[1])
+    assert info["identifiers"] == {("nexecur", "maprotection_SITE_A_D1")}
+    assert info["via_device"] == ("nexecur", "maprotection_SITE_A")
