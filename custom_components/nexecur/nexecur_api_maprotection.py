@@ -287,6 +287,32 @@ class NexecurMaProtectionClient:
         """Disarm, or arm the whole site (used for away/disarm)."""
         await self.async_set_site_state(SITE_STATE_TOTAL if armed else SITE_STATE_OFF)
 
+    async def async_get_devices(self) -> List[Dict[str, Any]]:
+        """Return the site's radio peripherals (detectors, sirens, readers).
+
+        The backend also lists integrated parts (gateway, speaker, network
+        cards...); those report ``isConnected: false`` and carry no telemetry,
+        so only the paired radio devices are kept.
+        """
+        data = await self._request("GET", f"/sites/{self._site_id}/devices")
+        if not isinstance(data, list):
+            return []
+        return [d for d in data if d.get("isConnected")]
+
+    async def async_get_temperature(self) -> Optional[float]:
+        """Return the site temperature in °C, or None when unavailable."""
+        try:
+            data = await self._request(
+                "GET", f"/sites/{self._site_id}/temperature"
+            )
+        except NexecurError as err:
+            _LOGGER.debug("Ma Protection temperature unavailable: %s", err)
+            return None
+        try:
+            return float(data.get("temperature"))
+        except (AttributeError, TypeError, ValueError):
+            return None
+
 
 __all__ = [
     "NexecurMaProtectionClient",
