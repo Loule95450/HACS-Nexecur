@@ -104,6 +104,8 @@ class NexecurMaProtectionClient:
         self._client_secret = client_secret
         self._device_name = device_name
         self._session = session
+        # A session passed in belongs to Home Assistant: never close it.
+        self._owns_session = session is None
         self._refresh_token = refresh_token
         self._access_token = ""
         self._access_expiry = 0.0
@@ -131,7 +133,7 @@ class NexecurMaProtectionClient:
         return self._session
 
     async def async_close(self) -> None:
-        if self._session and not self._session.closed:
+        if self._owns_session and self._session and not self._session.closed:
             await self._session.close()
 
     # --- authentication ---------------------------------------------------

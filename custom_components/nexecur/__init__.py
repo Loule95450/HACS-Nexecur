@@ -190,7 +190,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             session=session,
             refresh_token=entry.data.get(CONF_REFRESH_TOKEN, ""),
         )
-        await client.async_login()
+        try:
+            await client.async_login()
+        except NexecurAuthError as err:
+            raise ConfigEntryError(str(err)) from err
+        except NexecurError as err:
+            raise ConfigEntryNotReady(str(err)) from err
         _persist_maprotection_token(hass, entry, client)
         _LOGGER.debug(
             "Nexecur Ma Protection setup: token=%s site=%s",

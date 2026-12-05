@@ -113,11 +113,11 @@ HIKVISION_EMAIL_SCHEMA = vol.Schema(
 MAPROTECTION_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USERNAME): str,
-        vol.Required(CONF_PASSWORD): str,
-        vol.Optional(CONF_CLIENT_SECRET, default=""): str,
+        vol.Required(CONF_PASSWORD): SECRET,
+        vol.Optional(CONF_CLIENT_SECRET, default=""): SECRET,
         vol.Optional(CONF_DEVICE_NAME, default="Home Assistant"): str,
-        vol.Optional(CONF_DISARM_CODE): str,
-        vol.Optional(CONF_ARM_CODE): str,
+        vol.Optional(CONF_DISARM_CODE): SECRET,
+        vol.Optional(CONF_ARM_CODE): SECRET,
     }
 )
 
