@@ -18,7 +18,9 @@ from .const import (
     DOMAIN,
     CONF_PHONE,
     CONF_ACCOUNT,
+    CONF_SITE_ID,
     ALARM_VERSION_HIKVISION,
+    ALARM_VERSION_MAPROTECTION,
     DEVICE_TYPE_ZONE,
     DEVICE_TYPE_KEYPAD,
     DEVICE_TYPE_SIREN,
@@ -33,6 +35,7 @@ from .const import (
     DETECTOR_TYPE_WATER,
     DETECTOR_TYPE_GAS,
 )
+from .maprotection_devices import peripheral_device_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -110,6 +113,10 @@ async def async_setup_entry(
     data = hass.data[DOMAIN][entry.entry_id]
     coordinator = data["coordinator"]
     alarm_version = data.get("alarm_version")
+
+    if alarm_version == ALARM_VERSION_MAPROTECTION:
+        _setup_maprotection_binary_sensors(entry, coordinator, async_add_entities)
+        return
 
     # Sub-device sensors are only available for Hikvision
     if alarm_version != ALARM_VERSION_HIKVISION:
@@ -523,3 +530,110 @@ class NexecurBaseStationBinarySensor(CoordinatorEntity, BinarySensorEntity):
         """Return True if entity is available."""
         # Base station is always available if coordinator has data
         return self.coordinator.data is not None
+
+
+# ---------------------------------------------------------------------------
+# Ma Protection binary sensors
+# ---------------------------------------------------------------------------
+# One entity per peripheral and per key. "attr" is read from the device dict.
+# invert=True reports the inverse (battery "low" is the inverse of "high").
+MAPROTECTION_BINARY_SENSORS = [
+    {
+        "key": "connectivity",
+        "attr": "isConnected",
+        "name": "Connectivité",
+        "device_class": BinarySensorDeviceClass.CONNECTIVITY,
+        "entity_category": EntityCategory.DIAGNOSTIC,
+    },
+    {
+        "key": "battery",
+        "attr": "levelBatteryIsHigh",
+        "invert": True,
+        "name": "Batterie faible",
+        "device_class": BinarySensorDeviceClass.BATTERY,
+        "entity_category": EntityCategory.DIAGNOSTIC,
+    },
+    {
+        "key": "inhibited",
+        "attr": "isInhibited",
+        "name": "Inhibé",
+        "device_class": BinarySensorDeviceClass.PROBLEM,
+        "entity_category": EntityCategory.DIAGNOSTIC,
+    },
+]
+
+
+def _setup_maprotection_binary_sensors(entry, coordinator, async_add_entities) -> None:
+    """Create connectivity / battery / inhibited sensors for each peripheral."""
+    site_id = entry.data.get(CONF_SITE_ID, "unknown")
+    created: set[str] = set()
+
+    @callback
+    def _add() -> None:
+        new: list[BinarySensorEntity] = []
+        for device in (coordinator.data or {}).get("mp_devices", []):
+            device_id = device.get("deviceId")
+            if device_id is None:
+                continue
+            for definition in MAPROTECTION_BINARY_SENSORS:
+                # Skip a key the peripheral does not report (e.g. no isInhibited).
+                if device.get(definition["attr"]) is None:
+                    continue
+                uid = f"nexecur_maprotection_{site_id}_{device_id}_{definition['key']}"
+                if uid in created:
+                    continue
+                created.add(uid)
+                new.append(
+                    MaProtectionBinarySensor(
+                        coordinator, site_id, device_id, definition
+                    )
+                )
+        if new:
+            async_add_entities(new)
+
+    _add()
+    entry.async_on_unload(coordinator.async_add_listener(_add))
+
+
+class MaProtectionBinarySensor(CoordinatorEntity, BinarySensorEntity):
+    """A single boolean reading of a Ma Protection peripheral."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator, site_id: str, device_id: str, definition) -> None:
+        super().__init__(coordinator)
+        self._site_id = site_id
+        self._device_id = device_id
+        self._attr = definition["attr"]
+        self._invert = definition.get("invert", False)
+        self._attr_name = definition["name"]
+        self._attr_device_class = definition["device_class"]
+        self._attr_entity_category = definition.get("entity_category")
+        self._attr_unique_id = (
+            f"nexecur_maprotection_{site_id}_{device_id}_{definition['key']}"
+        )
+
+    def _device(self) -> dict | None:
+        for device in (self.coordinator.data or {}).get("mp_devices", []):
+            if device.get("deviceId") == self._device_id:
+                return device
+        return None
+
+    @property
+    def device_info(self):
+        device = self._device() or {"deviceId": self._device_id}
+        return peripheral_device_info(DOMAIN, self._site_id, device)
+
+    @property
+    def is_on(self) -> bool | None:
+        device = self._device()
+        if device is None:
+            return None
+        value = device.get(self._attr)
+        if value is None:
+            return None
+        return (not value) if self._invert else bool(value)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._device() is not None
