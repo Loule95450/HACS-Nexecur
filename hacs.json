@@ -3,5 +3,7 @@
   "homeassistant": "2024.11.0",
   "content_in_root": false,
   "render_readme": true,
+  "zip_release": true,
+  "filename": "nexecur.zip",
   "country": ["FR"]
 }
