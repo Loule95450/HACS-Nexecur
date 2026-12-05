@@ -14,9 +14,9 @@
 
 Integration Home Assistant non-officielle pour les systèmes d'alarme **Nexecur**. Elle prend en charge les trois applications Nexecur :
 
-- **Mon Nexecur** : centrales Videofied (ancienne version)
-- **Nexecur Protection** : centrales Hikvision AX PRO (via GuardingVision Cloud)
-- **Ma Protection Maison** : offre Crédit Agricole / Nexecur
+- **Mon Nexecur** (Videofied)
+- **Nexecur Protection** (Hikvision AX PRO, via GuardingVision Cloud)
+- **Ma Protection Maison** (offre Crédit Agricole / Nexecur)
 
 ---
 
@@ -25,12 +25,12 @@ Integration Home Assistant non-officielle pour les systèmes d'alarme **Nexecur*
 ### Panneau d'alarme
 - Entité `alarm_control_panel` reflétant tous les statuts de la centrale :
   désarmé, armement en cours, armé, **intrusion en cours**, centrale déconnectée
-- Armement total, partiel 1 (Home) et partiel 2 (Night, Videofied)
+- Armement total, partiel 1 (Home) et partiel 2 (Night, Mon Nexecur)
 - Armement total et de nuit (Ma Protection Maison)
 - Désarmement depuis Home Assistant
 - Polling automatique du statut (toutes les 30 secondes)
 
-### Caméras (Mon Nexecur / Videofied)
+### Caméras (Mon Nexecur)
 - Entités switch pour activer les flux caméra ("Allumer [Nom Caméra]")
 - Entités camera pour visualiser les flux RTSP
 - Découverte automatique des nouvelles caméras
@@ -94,8 +94,8 @@ Lors de l'ajout de l'intégration, choisissez l'application que vous utilisez su
 
 | Application | Centrale | Identifiants |
 |-------------|----------|--------------|
-| **Mon Nexecur (Videofied)** | Ancienne version Nexecur | ID site + PIN de l'application **Mon Nexecur** |
-| **Nexecur Protection (Hikvision)** | AX PRO, GuardingVision | Téléphone ou email + mot de passe du **compte Cloud** |
+| **Mon Nexecur** | Videofied | ID site + PIN de l'application **Mon Nexecur** |
+| **Nexecur Protection** | Hikvision AX PRO (GuardingVision) | Téléphone ou email + mot de passe du **compte Cloud** |
 | **Ma Protection Maison** | Offre Crédit Agricole / Nexecur | Email + mot de passe de l'application **Ma Protection Maison** |
 
 > **Les trois applications ne partagent aucun compte.** Ce sont trois services
@@ -105,7 +105,7 @@ Lors de l'ajout de l'intégration, choisissez l'application que vous utilisez su
 
 ---
 
-### Configuration Videofied
+### Configuration Mon Nexecur (Videofied)
 
 | Champ | Description |
 |-------|-------------|
@@ -115,7 +115,7 @@ Lors de l'ajout de l'intégration, choisissez l'application que vous utilisez su
 
 ---
 
-### Configuration Hikvision
+### Configuration Nexecur Protection (Hikvision AX PRO)
 
 Choisissez votre méthode de connexion :
 
@@ -170,7 +170,7 @@ fois par site.
 - `disarmed` : Désarmé
 - `armed_away` : Armement total
 - `armed_home` : Armement partiel 1 (SP1)
-- `armed_night` : Armement partiel 2 (SP2, Videofied) ou armement de nuit (Ma Protection Maison)
+- `armed_night` : Armement partiel 2 (SP2, Mon Nexecur) ou armement de nuit (Ma Protection Maison)
 - `arming` : Armement en cours
 - `triggered` : **Intrusion en cours**
 - `unknown` : La centrale ne renvoie pas d'information d'armement
@@ -193,7 +193,7 @@ fois par site.
 - `nexecur_event` : Évènement ponctuel (`camera_detection`, `intrusion_restored`,
   `panel_connected`, `panel_disconnected`)
 
-### Switches caméra (Videofied)
+### Switches caméra (Mon Nexecur)
 
 | Entité | Description |
 |--------|-------------|
@@ -204,7 +204,7 @@ fois par site.
 - Le switch s'éteint automatiquement après 30 secondes
 - L'entité caméra n'apparaît que lorsque le switch est actif
 
-### Caméras (Videofied)
+### Caméras (Mon Nexecur)
 
 | Entité | Description |
 |--------|-------------|
@@ -278,8 +278,8 @@ automation:
 
 ### Erreur d'authentification
 
-- **Videofied** : Vérifiez l'ID site et le PIN
-- **Hikvision** : Vérifiez le numéro/email et le mot de passe Cloud
+- **Mon Nexecur** (Videofied) : Vérifiez l'ID site et le PIN
+- **Nexecur Protection** (Hikvision AX PRO) : Vérifiez le numéro/email et le mot de passe Cloud
 - **Ma Protection Maison** : Vérifiez l'email et le mot de passe de l'application
 - Assurez-vous d'utiliser les mêmes identifiants que l'application mobile Nexecur
 
@@ -288,7 +288,7 @@ automation:
 Le cloud ne connaît pas ce compte — ce n'est pas un problème de mot de passe.
 Dans la quasi-totalité des cas, c'est la **mauvaise version** qui a été choisie :
 si votre application est **Mon Nexecur**, revenez à l'étape 1 et sélectionnez
-**Videofied**.
+**Mon Nexecur (Videofied)**.
 
 Avant la version 5.0.1, ce cas s'affichait comme un simple « Échec de
 l'authentification », ce qui envoyait chercher une faute de frappe dans des
@@ -308,8 +308,8 @@ Configurer**. L'intégration se recharge toute seule.
 
 ### Les caméras ne s'affichent pas
 
-- Les caméras sont disponibles pour **Mon Nexecur (Videofied)** et **Ma Protection Maison**, pas pour Nexecur Protection (Hikvision)
-- Videofied : activez le switch correspondant pour voir le flux ; il expire après 30 secondes (limitation API)
+- Les caméras sont disponibles pour **Mon Nexecur** (Videofied) et **Ma Protection Maison**, pas pour **Nexecur Protection** (Hikvision AX PRO)
+- Mon Nexecur : activez le switch correspondant pour voir le flux ; il expire après 30 secondes (limitation API)
 
 ### Ma Protection Maison : à tester en conditions réelles
 
@@ -337,13 +337,13 @@ L'intégration interroge l'API toutes les 30 secondes. Attendez le prochain cycl
 
 | Version | Endpoint | Authentification |
 |---------|----------|------------------|
-| Videofied | API Nexecur propriétaire | Token + hachage salé |
-| Hikvision | `apiieu.guardingvision.com` | MD5 + Digest Auth ISAPI |
+| Mon Nexecur (Videofied) | API Nexecur propriétaire | Token + hachage salé |
+| Nexecur Protection (Hikvision AX PRO) | `apiieu.guardingvision.com` | MD5 + Digest Auth ISAPI |
 | Ma Protection Maison | `front.maprotectionmaison.fr` | OpenID Connect (Keycloak), refresh token |
 
 ### Statuts de la centrale
 
-| Status | Videofied | État Home Assistant | Hikvision |
+| Status | Mon Nexecur (Videofied) | État Home Assistant | Nexecur Protection (Hikvision AX PRO) |
 |--------|-----------|---------------------|-----------|
 | 0 | Désarmé | `disarmed` | Désarmé (`disarm`) |
 | 1 | Armement total | `armed_away` | Stay (`stay`) |
