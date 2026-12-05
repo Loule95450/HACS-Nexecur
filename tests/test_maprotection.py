@@ -1,0 +1,175 @@
+"""Tests for the Ma Protection client and its state mapping."""
+
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "custom_components", "nexecur")
+)
+
+from alarm_mapping import maprotection_panel_state  # noqa: E402
+from nexecur_api_maprotection import (  # noqa: E402
+    ARM_MODE_TO_STATE,
+    NexecurMaProtectionClient,
+    SITE_STATE_NIGHT,
+    SITE_STATE_OFF,
+    SITE_STATE_TOTAL,
+)
+from nexecur_api import NexecurAuthError, NexecurUnavailableError  # noqa: E402
+
+
+SITES_RESPONSE = [
+    {"siteId": "SITE_A", "name": "Maison", "status": "ACTIV"},
+    {"siteId": "SITE_B", "name": "Bureau", "status": "NIGHT"},
+]
+
+
+class _FakeResponse:
+    def __init__(self, status, payload):
+        self.status = status
+        self._payload = payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def json(self, content_type=None):
+        return self._payload
+
+    def release(self):
+        pass
+
+
+class _FakeSession:
+    """Records requests and replays canned responses."""
+
+    def __init__(self, request_payload=None, request_status=200, token_payload=None):
+        self.closed = False
+        self.calls = []
+        self._request_payload = request_payload
+        self._request_status = request_status
+        self._token_payload = token_payload or {
+            "access_token": "AT",
+            "expires_in": 300,
+            "refresh_token": "RT2",
+        }
+
+    def request(self, method, url, json=None, headers=None):
+        self.calls.append((method, url, json, headers))
+        return _FakeResponse(self._request_status, self._request_payload)
+
+    def post(self, url, data=None, headers=None):
+        self.calls.append(("POST", url, data, headers))
+        return _FakeResponse(200, self._token_payload)
+
+
+def _client(session, **kw):
+    return NexecurMaProtectionClient(
+        username="u@example.com",
+        password="secret",
+        phone_id="phone123",
+        session=session,
+        **kw,
+    )
+
+
+def test_state_mapping():
+    assert maprotection_panel_state(0) == "disarmed"
+    assert maprotection_panel_state(1) == "armed_away"
+    assert maprotection_panel_state(3) == "armed_night"
+    # Unknown status never becomes "disarmed".
+    assert maprotection_panel_state(-1) is None
+    assert maprotection_panel_state(99) is None
+
+
+def test_arm_mode_to_state():
+    assert ARM_MODE_TO_STATE["away"] == SITE_STATE_TOTAL
+    assert ARM_MODE_TO_STATE["night"] == SITE_STATE_NIGHT
+    # No distinct "home" mode: it falls back to night, not to disarmed.
+    assert ARM_MODE_TO_STATE["home"] == SITE_STATE_NIGHT
+
+
+async def test_login_stores_tokens_and_secret_omitted():
+    session = _FakeSession()
+    client = _client(session, site_id="SITE_A")
+    await client.async_login()
+    assert client.token == "AT"
+    assert client.refresh_token == "RT2"
+    # Public client: no client_secret sent.
+    body = session.calls[-1][2]
+    assert body["grant_type"] == "password"
+    assert body["client_id"] == "nx-api"
+    assert "client_secret" not in body
+
+
+async def test_login_includes_client_secret_when_set():
+    session = _FakeSession()
+    client = _client(session, site_id="SITE_A", client_secret="shh")
+    await client.async_login()
+    assert session.calls[-1][2]["client_secret"] == "shh"
+
+
+async def test_get_status_reads_configured_site():
+    session = _FakeSession(request_payload=SITES_RESPONSE)
+    client = _client(session, site_id="SITE_B")
+    # Pre-authenticate so no token call is needed.
+    client._access_token = "AT"
+    client._access_expiry = time.monotonic() + 1000
+
+    state = await client.async_get_status()
+    assert state.status == 3  # NIGHT
+    assert state.panel_sp2_available is True
+    method, url, _, headers = session.calls[-1]
+    assert method == "GET" and url.endswith("/sites")
+    assert headers["phoneId"] == "phone123"
+    assert headers["Authorization"] == "Bearer AT"
+
+
+async def test_get_status_missing_site_raises():
+    session = _FakeSession(request_payload=SITES_RESPONSE)
+    client = _client(session, site_id="GONE")
+    client._access_token = "AT"
+    client._access_expiry = time.monotonic() + 1000
+    with pytest.raises(NexecurUnavailableError):
+        await client.async_get_status()
+
+
+async def test_set_site_state_puts_expected_body():
+    session = _FakeSession(request_payload="OK")
+    client = _client(session, site_id="SITE_A")
+    client._access_token = "AT"
+    client._access_expiry = time.monotonic() + 1000
+
+    await client.async_set_site_state(SITE_STATE_NIGHT)
+    method, url, body, _ = session.calls[-1]
+    assert method == "PUT"
+    assert url.endswith("/sites/SITE_A/state")
+    assert body == {"siteState": "NIGHT"}
+
+    await client.async_set_armed(False)
+    assert session.calls[-1][2] == {"siteState": SITE_STATE_OFF}
+
+
+async def test_set_site_state_rejects_unknown_value():
+    client = _client(_FakeSession(), site_id="SITE_A")
+    with pytest.raises(ValueError):
+        await client.async_set_site_state("BOGUS")
+
+
+async def test_bad_credentials_raise_auth_error():
+    session = _FakeSession()
+    session._token_payload = {}  # no access_token
+
+    class _AuthFail(_FakeSession):
+        def post(self, url, data=None, headers=None):
+            self.calls.append(("POST", url, data, headers))
+            return _FakeResponse(401, {})
+
+    client = _client(_AuthFail(), site_id="SITE_A")
+    with pytest.raises(NexecurAuthError):
+        await client.async_login()
