@@ -14,9 +14,12 @@ from .const import (
     CONF_ALARM_VERSION,
     CONF_ID_SITE,
     CONF_PHONE,
+    CONF_SITE_ID,
     ALARM_VERSION_VIDEOFIED,
     ALARM_VERSION_HIKVISION,
+    ALARM_VERSION_MAPROTECTION,
 )
+from .maprotection_devices import peripheral_device_info, peripheral_name
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +39,10 @@ async def async_setup_entry(
     data = hass.data[DOMAIN][entry.entry_id]
     coordinator = data["coordinator"]
     alarm_version = data.get("alarm_version", ALARM_VERSION_VIDEOFIED)
+
+    if alarm_version == ALARM_VERSION_MAPROTECTION:
+        _setup_maprotection_cameras(entry, data["client"], coordinator, async_add_entities)
+        return
 
     # Track created entities to avoid duplicates
     created_entities = set()
@@ -170,3 +177,90 @@ class NexecurCamera(CoordinatorEntity, Camera):
         # RTSP streams don't typically provide still images directly
         # Home Assistant will handle extracting frames from the stream
         return None
+
+
+# ---------------------------------------------------------------------------
+# Ma Protection cameras
+# ---------------------------------------------------------------------------
+def _setup_maprotection_cameras(entry, client, coordinator, async_add_entities) -> None:
+    """Create one camera entity per video-capable Ma Protection device."""
+    site_id = entry.data.get(CONF_SITE_ID, "unknown")
+    created: set[str] = set()
+
+    @callback
+    def _add() -> None:
+        new: list[Camera] = []
+        for device in (coordinator.data or {}).get("mp_cameras", []):
+            device_id = device.get("deviceId")
+            if device_id is None or device_id in created:
+                continue
+            created.add(device_id)
+            new.append(
+                MaProtectionCamera(coordinator, client, site_id, device_id)
+            )
+        if new:
+            async_add_entities(new)
+
+    _add()
+    entry.async_on_unload(coordinator.async_add_listener(_add))
+
+
+class MaProtectionCamera(CoordinatorEntity, Camera):
+    """A Ma Protection camera. Streams are fetched on demand.
+
+    The stream URL and still-image path come from the app's own behaviour and
+    are not verified against the live backend; playback depends on the format
+    the backend returns (the app plays it through VLC).
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = None  # use the device name
+    _attr_supported_features = CameraEntityFeature.STREAM
+
+    def __init__(self, coordinator, client, site_id: str, device_id: str) -> None:
+        Camera.__init__(self)
+        super().__init__(coordinator)
+        self._client = client
+        self._site_id = site_id
+        self._device_id = device_id
+        self._attr_unique_id = f"nexecur_maprotection_{site_id}_{device_id}_camera"
+
+    def _device(self) -> dict | None:
+        for device in (self.coordinator.data or {}).get("mp_cameras", []):
+            if device.get("deviceId") == self._device_id:
+                return device
+        return None
+
+    @property
+    def device_info(self) -> dict[str, Any]:
+        device = self._device() or {"deviceId": self._device_id, "subType": "cameraHd"}
+        return peripheral_device_info(DOMAIN, self._site_id, device)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._device() is not None
+
+    async def stream_source(self) -> str | None:
+        """Request a fresh live stream URL for this camera."""
+        try:
+            data = await self._client.async_get_camera_stream(self._device_id)
+        except Exception as err:  # client raises NexecurError subclasses
+            _LOGGER.debug("Ma Protection stream unavailable for %s: %s", self._device_id, err)
+            return None
+        return data.get("url")
+
+    async def async_camera_image(
+        self, width: int | None = None, height: int | None = None
+    ) -> bytes | None:
+        """Return the camera preview still, when the backend provides one."""
+        device = self._device() or {}
+        preview = device.get("preview")
+        if not preview:
+            try:
+                fresh = await self._client.async_get_camera_stream(self._device_id)
+                preview = fresh.get("preview")
+            except Exception:
+                preview = None
+        if not preview:
+            return None
+        return await self._client.async_fetch_bytes(preview)

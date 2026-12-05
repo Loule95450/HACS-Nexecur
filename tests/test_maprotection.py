@@ -238,3 +238,54 @@ def test_peripheral_device_info_links_to_hub():
     info = peripheral_device_info("nexecur", "SITE_A", DEVICES_RESPONSE[1])
     assert info["identifiers"] == {("nexecur", "maprotection_SITE_A_D1")}
     assert info["via_device"] == ("nexecur", "maprotection_SITE_A")
+
+
+# --- camera flow ----------------------------------------------------------
+from nexecur_api_maprotection import RESOLUTION_HD  # noqa: E402
+
+CAMERAS_DEVICES = [
+    {"deviceId": "GW", "subType": "gateway", "isConnected": False},
+    {"deviceId": "CAM1", "subType": "cameraHd", "isConnected": False},
+    {"deviceId": "CAM2", "subType": "cameraSd", "isConnected": False},
+    {"deviceId": "D1", "subType": "pircam", "isConnected": True, "signalStrength": 2},
+]
+
+
+class _CamSession(_FakeSession):
+    def __init__(self, request_payload=None, image=b"JPEGBYTES"):
+        super().__init__(request_payload=request_payload)
+        self._image = image
+
+    def get(self, url, headers=None):
+        self.calls.append(("GET", url, None, headers))
+        resp = _FakeResponse(200, None)
+        resp.read = lambda: _coro(self._image)
+        return resp
+
+
+async def _coro(v):
+    return v
+
+
+def test_filter_cameras_picks_video_devices():
+    cams = NexecurMaProtectionClient.filter_cameras(CAMERAS_DEVICES)
+    assert [c["deviceId"] for c in cams] == ["CAM1", "CAM2"]
+
+
+async def test_camera_stream_uses_hd_resolution():
+    session = _FakeSession(request_payload={"url": "rtsp://x", "preview": "http://p"})
+    client = _client(session, site_id="SITE_A")
+    client._access_token = "AT"
+    client._access_expiry = time.monotonic() + 1000
+    data = await client.async_get_camera_stream("CAM1")
+    assert data["url"] == "rtsp://x"
+    assert session.calls[-1][1].endswith(f"/devices/CAM1?resolution={RESOLUTION_HD}")
+
+
+async def test_fetch_bytes_returns_image():
+    session = _CamSession()
+    client = _client(session, site_id="SITE_A")
+    client._access_token = "AT"
+    client._access_expiry = time.monotonic() + 1000
+    out = await client.async_fetch_bytes("http://preview")
+    assert out == b"JPEGBYTES"
