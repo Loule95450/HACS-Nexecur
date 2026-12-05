@@ -1,14 +1,14 @@
 # Nexecur - Home Assistant Integration (HACS)
 
-![GitHub release](https://img.shields.io/github/release/Loule95450/home-assistant-nexecur.svg)
+![GitHub release](https://img.shields.io/github/release/Loule95450/homeassistant-nexecur.svg)
 ![Installations](https://img.shields.io/badge/dynamic/json?label=installations&query=%24.nexecur.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)
-![GitHub repo size](https://img.shields.io/github/repo-size/Loule95450/home-assistant-nexecur.svg)
-![GitHub License](https://img.shields.io/github/license/Loule95450/home-assistant-nexecur.svg)
-[![Tests](https://github.com/Loule95450/home-assistant-nexecur/actions/workflows/tests.yml/badge.svg)](https://github.com/Loule95450/home-assistant-nexecur/actions/workflows/tests.yml)
-[![Hassfest](https://github.com/Loule95450/home-assistant-nexecur/actions/workflows/hassfest.yml/badge.svg)](https://github.com/Loule95450/home-assistant-nexecur/actions/workflows/hassfest.yml)
-[![Validate](https://github.com/Loule95450/home-assistant-nexecur/actions/workflows/validate.yml/badge.svg)](https://github.com/Loule95450/home-assistant-nexecur/actions/workflows/validate.yml)
+![GitHub repo size](https://img.shields.io/github/repo-size/Loule95450/homeassistant-nexecur.svg)
+![GitHub License](https://img.shields.io/github/license/Loule95450/homeassistant-nexecur.svg)
+[![Tests](https://github.com/Loule95450/homeassistant-nexecur/actions/workflows/tests.yml/badge.svg)](https://github.com/Loule95450/homeassistant-nexecur/actions/workflows/tests.yml)
+[![Hassfest](https://github.com/Loule95450/homeassistant-nexecur/actions/workflows/hassfest.yml/badge.svg)](https://github.com/Loule95450/homeassistant-nexecur/actions/workflows/hassfest.yml)
+[![Validate](https://github.com/Loule95450/homeassistant-nexecur/actions/workflows/validate.yml/badge.svg)](https://github.com/Loule95450/homeassistant-nexecur/actions/workflows/validate.yml)
 
-[![Ajouter à HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Loule95450&repository=home-assistant-nexecur&category=integration)
+[![Ajouter à HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Loule95450&repository=homeassistant-nexecur&category=integration)
 [![Ajouter l'intégration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=nexecur)
 
 Integration Home Assistant non-officielle pour les systèmes d'alarme **Nexecur**. Cette intégration supporte les deux versions d'alarme :
@@ -41,7 +41,7 @@ Integration Home Assistant non-officielle pour les systèmes d'alarme **Nexecur*
 
 **En un clic**, si Home Assistant est ouvert dans ce navigateur :
 
-[![Ajouter à HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Loule95450&repository=home-assistant-nexecur&category=integration)
+[![Ajouter à HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Loule95450&repository=homeassistant-nexecur&category=integration)
 
 Ce bouton ouvre le dépôt dans HACS sur **votre** instance. Cliquez ensuite sur
 **Télécharger**, redémarrez Home Assistant, puis ajoutez l'intégration :
@@ -52,7 +52,7 @@ Ce bouton ouvre le dépôt dans HACS sur **votre** instance. Cliquez ensuite sur
 <summary>À la main, si les boutons ne fonctionnent pas</summary>
 
 1. Dans HACS, ajoutez ce dépôt comme **Custom Repository** :
-   - URL : `https://github.com/Loule95450/home-assistant-nexecur`
+   - URL : `https://github.com/Loule95450/homeassistant-nexecur`
    - Catégorie : `Integration`
 2. Installez l'intégration **Nexecur**
 3. Redémarrez Home Assistant
