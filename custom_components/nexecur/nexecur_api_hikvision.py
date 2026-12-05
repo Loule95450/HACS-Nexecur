@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, NoReturn, Optional
 
-from aiohttp import ClientSession
+from aiohttp import ClientError, ClientSession
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,6 +104,8 @@ class NexecurHikvisionClient:
         # which it now refuses ("hardware feature code verification failed").
         self._feature_code = feature_code or self._generate_feature_code()
         self._session: Optional[ClientSession] = session
+        # A session passed in belongs to Home Assistant: never close it.
+        self._owns_session = session is None
         self._base_url = f"https://{api_domain}" if api_domain else GLOBAL_API_URL
         # A stored session is what actually keeps this terminal trusted: the
         # cloud refuses a plain password login from a terminal it has not
@@ -183,7 +185,7 @@ class NexecurHikvisionClient:
 
     async def async_close(self) -> None:
         """Close the session."""
-        if self._session and not self._session.closed:
+        if self._owns_session and self._session and not self._session.closed:
             await self._session.close()
 
     async def _handle_login_error(self, code: str, error_msg: str) -> NoReturn:
@@ -356,13 +358,16 @@ class NexecurHikvisionClient:
                 domain = login_area["apiDomain"].removeprefix("https://").removeprefix("http://")
                 self._base_url = f"https://{domain}"
 
-            _LOGGER.info("Hikvision login successful for user: %s", self._user_info.get("username", "unknown"))
+            _LOGGER.debug("Hikvision login successful for user: %s", self._user_info.get("username", "unknown"))
 
             # Fetch devices
             await self._fetch_devices()
 
-        except NexecurAuthError:
+        except NexecurError:
             raise
+        except (ClientError, asyncio.TimeoutError) as err:
+            # The cloud could not be reached: nothing says the credentials are wrong.
+            raise NexecurError(f"Connection failed during login: {err}") from err
         except Exception as err:
             _LOGGER.error("Login error: %s", err)
             raise NexecurAuthError(f"Login error: {err}") from err

@@ -6,9 +6,13 @@ from typing import Union
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryError,
+    ConfigEntryNotReady,
+)
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
@@ -33,9 +37,10 @@ from .const import (
     ALARM_VERSION_HIKVISION,
 )
 from .device_removal import is_stale_sub_device
-from .nexecur_api import NexecurClient, NexecurError
+from .nexecur_api import NexecurAuthError, NexecurClient, NexecurError
 from .nexecur_api_hikvision import (
     NexecurHikvisionClient,
+    NexecurAuthError as HikvisionAuthError,
     NexecurError as HikvisionError,
     NexecurMfaRequired,
 )
@@ -133,6 +138,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # Keep the feature code the challenge was issued against.
             _persist_session(hass, entry, client)
             raise ConfigEntryAuthFailed(str(err)) from err
+        except HikvisionAuthError as err:
+            # The reauth flow only enrols the terminal by SMS; a rejected
+            # password needs the entry set up again.
+            raise ConfigEntryError(str(err)) from err
+        except HikvisionError as err:
+            raise ConfigEntryNotReady(str(err)) from err
 
         _persist_session(hass, entry, client)
         _LOGGER.debug(
@@ -148,7 +159,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             device_name=entry.data.get(CONF_DEVICE_NAME, "Home Assistant"),
             session=session,
         )
-        await client.async_login()
+        try:
+            await client.async_login()
+        except NexecurAuthError as err:
+            raise ConfigEntryError(str(err)) from err
+        except NexecurError as err:
+            raise ConfigEntryNotReady(str(err)) from err
 
         _LOGGER.debug(
             "Nexecur Videofied setup: token=%s id_site=%s id_device=%s",
@@ -235,8 +251,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # Ask for a new code instead of retrying forever.
             raise ConfigEntryAuthFailed(str(err)) from err
         except (NexecurError, HikvisionError) as err:
-            _LOGGER.warning("Nexecur update failed: %s", err)
-            raise
+            raise UpdateFailed(str(err)) from err
 
     coordinator = DataUpdateCoordinator(
         hass,

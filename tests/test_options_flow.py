@@ -182,3 +182,44 @@ class TestOptionsFlowEdgeCases:
         assert current_disarm == "1234"
         assert current_arm == "5678"
         assert disarm_locked == True
+
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'custom_components', 'nexecur'))
+
+from code_options import apply_code_options
+
+
+class TestApplyCodeOptions:
+    """The real options handler, not a re-implementation of it."""
+
+    def test_saving_keeps_a_locked_disarm_code(self):
+        entry = {"id_site": "1", "disarm_code": "1234"}
+        assert apply_code_options(entry, {})["disarm_code"] == "1234"
+
+    def test_a_locked_disarm_code_cannot_be_replaced(self):
+        entry = {"disarm_code": "1234"}
+        assert apply_code_options(entry, {"disarm_code": "9999"})["disarm_code"] == "1234"
+
+    def test_first_disarm_code_is_set(self):
+        assert apply_code_options({}, {"disarm_code": "9999"})["disarm_code"] == "9999"
+
+    def test_arm_code_is_replaced(self):
+        entry = {"disarm_code": "1234", "arm_code": "old"}
+        data = apply_code_options(entry, {"arm_code": "new"})
+        assert data == {"disarm_code": "1234", "arm_code": "new"}
+
+    def test_empty_arm_code_removes_it(self):
+        assert "arm_code" not in apply_code_options({"arm_code": "old"}, {"arm_code": ""})
+        assert "arm_code" not in apply_code_options({"arm_code": "old"}, {})
+
+    def test_invert_status_only_changes_when_submitted(self):
+        assert apply_code_options({"invert_status": True}, {})["invert_status"] is True
+        assert apply_code_options({}, {"invert_status": True})["invert_status"] is True
+
+    def test_entry_data_is_not_mutated(self):
+        entry = {"arm_code": "old"}
+        apply_code_options(entry, {})
+        assert entry == {"arm_code": "old"}

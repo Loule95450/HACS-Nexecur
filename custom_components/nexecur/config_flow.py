@@ -3,6 +3,8 @@ from __future__ import annotations
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
     DOMAIN,
@@ -26,11 +28,17 @@ from .const import (
     LOGIN_METHOD_PHONE,
     LOGIN_METHOD_EMAIL,
 )
+from .code_options import apply_code_options
 from .nexecur_api import (
     NexecurClient,
     NexecurAuthError,
     NexecurAccountLockedError,
     NexecurUnavailableError,
+)
+
+# Masked input: secrets must not show in clear text while typed or in screenshots.
+SECRET = selector.TextSelector(
+    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
 )
 
 # Step 1: Choose alarm version
@@ -49,10 +57,10 @@ VERSION_SCHEMA = vol.Schema(
 VIDEOFIED_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_ID_SITE): str,
-        vol.Required(CONF_PASSWORD): str,
+        vol.Required(CONF_PASSWORD): SECRET,
         vol.Optional(CONF_DEVICE_NAME, default="Home Assistant"): str,
-        vol.Optional(CONF_DISARM_CODE): str,
-        vol.Optional(CONF_ARM_CODE): str,
+        vol.Optional(CONF_DISARM_CODE): SECRET,
+        vol.Optional(CONF_ARM_CODE): SECRET,
         vol.Optional(CONF_INVERT_STATUS, default=False): bool,
     }
 )
@@ -73,7 +81,7 @@ HIKVISION_METHOD_SCHEMA = vol.Schema(
 HIKVISION_PHONE_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_PHONE): str,
-        vol.Required(CONF_PASSWORD): str,
+        vol.Required(CONF_PASSWORD): SECRET,
         vol.Optional(CONF_COUNTRY_CODE, default="33"): str,
         vol.Optional(CONF_SSID, default=""): str,
         vol.Optional(CONF_DEVICE_NAME, default="Home Assistant"): str,
@@ -84,7 +92,7 @@ HIKVISION_PHONE_SCHEMA = vol.Schema(
 HIKVISION_EMAIL_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_EMAIL): str,
-        vol.Required(CONF_PASSWORD): str,
+        vol.Required(CONF_PASSWORD): SECRET,
         vol.Optional(CONF_SSID, default=""): str,
         vol.Optional(CONF_DEVICE_NAME, default="Home Assistant"): str,
     }
@@ -98,90 +106,40 @@ REAUTH_SCHEMA = vol.Schema(
 )
 
 
-# Options flow using custom class with selects
 class NexecurOptionsFlow(config_entries.OptionsFlow):
-    """Custom options flow with selects."""
+    """Manage the alarm codes and the Videofied status mapping."""
 
     def __init__(self, entry):
         self.entry = entry
 
     async def async_step_init(self, user_input=None):
-        """Show options with selects."""
-        entry_data = dict(self.entry.data) if self.entry.data else {}
-        
-        disarm_code = entry_data.get(CONF_DISARM_CODE, "")
-        arm_code = entry_data.get(CONF_ARM_CODE, "")
-        invert_status = entry_data.get(CONF_INVERT_STATUS, False)
-        
-        # Determine state
-        has_disarm_code = bool(disarm_code)
-        has_arm_code = bool(arm_code)
-        same_code = has_disarm_code and has_arm_code and disarm_code == arm_code
-        
+        entry_data = dict(self.entry.data or {})
+
         if user_input is not None:
-            # Handle form submission
-            enable_disarm = user_input.get("enable_disarm", "no") == "yes"
-            enable_arm = user_input.get("enable_arm", "no") == "yes"
-            use_same_code = user_input.get("use_same_code", "yes") == "yes"
-            
-            # Start with existing data to preserve values not in form
-            new_data = dict(entry_data)
-            
-            # Handle disarm code
-            if enable_disarm:
-                # Keep existing or use new
-                new_disarm = user_input.get(CONF_DISARM_CODE, "")
-                if new_disarm:
-                    new_data[CONF_DISARM_CODE] = new_disarm
-            else:
-                new_data.pop(CONF_DISARM_CODE, None)
-            
-            # Handle arm code - can be set even without disarm code
-            if enable_arm:
-                if use_same_code:
-                    # Use same code as disarm
-                    new_data[CONF_ARM_CODE] = new_data.get(CONF_DISARM_CODE, "")
-                else:
-                    new_arm = user_input.get("arm_code_separate", "")
-                    if new_arm:
-                        new_data[CONF_ARM_CODE] = new_arm
-            else:
-                new_data.pop(CONF_ARM_CODE, None)
-            
-            # Handle invert status
-            new_data[CONF_INVERT_STATUS] = user_input.get(CONF_INVERT_STATUS, False)
-            
-            self.hass.config_entries.async_update_entry(self.entry, data=new_data)
+            self.hass.config_entries.async_update_entry(
+                self.entry, data=apply_code_options(entry_data, user_input)
+            )
             return self.async_create_entry(title="", data={})
 
-        # Build schema based on current state
         schema = {}
-        
-        # Disarm section - show info and locked toggle
-        if has_disarm_code:
-            schema[vol.Required("disarm_info", default="✅ Code de désarmement défini")] = str
-        else:
-            schema[vol.Required("enable_disarm", default="no")] = vol.In(["yes", "no"])
-        
-        # Arm section - show options based on state
-        if same_code:
-            schema[vol.Required("arm_info", default="✅ Même code que désarmement")] = str
-        elif has_arm_code:
-            schema[vol.Required("enable_arm", default="yes")] = vol.In(["yes", "no"])
-            schema[vol.Required("use_same_code", default="no")] = vol.In(["yes", "no"])
-            schema[vol.Required("arm_code_separate", default=arm_code)] = str
-        else:
-            schema[vol.Required("enable_arm", default="no")] = vol.In(["yes", "no"])
-        
-        # Invert status option (Videofied only)
-        alarm_version = entry_data.get(CONF_ALARM_VERSION, ALARM_VERSION_VIDEOFIED)
-        if alarm_version == ALARM_VERSION_VIDEOFIED:
-            schema[vol.Required(CONF_INVERT_STATUS, default=invert_status)] = bool
+        # Once set, the disarm code is locked: only offer it while unset.
+        if not entry_data.get(CONF_DISARM_CODE):
+            schema[vol.Optional(CONF_DISARM_CODE)] = SECRET
+        schema[
+            vol.Optional(
+                CONF_ARM_CODE,
+                description={"suggested_value": entry_data.get(CONF_ARM_CODE)},
+            )
+        ] = SECRET
+        if entry_data.get(CONF_ALARM_VERSION, ALARM_VERSION_VIDEOFIED) == ALARM_VERSION_VIDEOFIED:
+            schema[
+                vol.Required(
+                    CONF_INVERT_STATUS,
+                    default=entry_data.get(CONF_INVERT_STATUS, False),
+                )
+            ] = bool
 
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(schema),
-        )
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
 
 
 class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -218,6 +176,7 @@ class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
         if user_input is not None:
             client = NexecurClient(
+                session=async_get_clientsession(self.hass),
                 id_site=user_input[CONF_ID_SITE],
                 password=user_input[CONF_PASSWORD],
                 device_name=user_input.get(CONF_DEVICE_NAME, "Home Assistant"),
@@ -274,10 +233,12 @@ class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 NexecurHikvisionClient,
                 NexecurAccountLockedError as HikLockedError,
                 NexecurAuthError as HikAuthError,
+                NexecurError as HikError,
                 NexecurUnknownAccountError as HikUnknownAccountError,
             )
 
             client = NexecurHikvisionClient(
+                session=async_get_clientsession(self.hass),
                 phone=user_input[CONF_PHONE],
                 password=user_input[CONF_PASSWORD],
                 country_code=user_input.get(CONF_COUNTRY_CODE, "33"),
@@ -294,6 +255,8 @@ class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "account_locked"
             except HikAuthError:
                 errors["base"] = "auth"
+            except HikError:
+                errors["base"] = "service_unavailable"
             except Exception:
                 errors["base"] = "unknown"
             else:
@@ -328,10 +291,12 @@ class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 NexecurHikvisionClient,
                 NexecurAccountLockedError as HikLockedError,
                 NexecurAuthError as HikAuthError,
+                NexecurError as HikError,
                 NexecurUnknownAccountError as HikUnknownAccountError,
             )
 
             client = NexecurHikvisionClient(
+                session=async_get_clientsession(self.hass),
                 phone=user_input[CONF_EMAIL],  # API uses same param
                 password=user_input[CONF_PASSWORD],
                 country_code="",  # Not needed for email
@@ -348,6 +313,8 @@ class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "account_locked"
             except HikAuthError:
                 errors["base"] = "auth"
+            except HikError:
+                errors["base"] = "service_unavailable"
             except Exception:
                 errors["base"] = "unknown"
             else:
@@ -399,6 +366,7 @@ class NexecurConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             or entry.data.get(CONF_EMAIL, "")
         )
         client = NexecurHikvisionClient(
+            session=async_get_clientsession(self.hass),
             phone=account,
             password=entry.data[CONF_PASSWORD],
             country_code=entry.data.get(CONF_COUNTRY_CODE, "33"),
