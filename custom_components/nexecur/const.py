@@ -22,6 +22,8 @@ DETECTOR_TYPE_GAS = "gasDetector"
 # Alarm version types
 ALARM_VERSION_VIDEOFIED = "videofied"
 ALARM_VERSION_HIKVISION = "hikvision"
+# "Ma Protection" app (Crédit Agricole / Nexecur), OAuth cloud backend
+ALARM_VERSION_MAPROTECTION = "maprotection"
 
 # Hikvision login method
 LOGIN_METHOD_PHONE = "phone"
@@ -58,3 +60,16 @@ CONF_SESSION_ID = "session_id"
 CONF_RF_SESSION_ID = "rf_session_id"
 CONF_USER_INFO = "user_info"
 CONF_API_DOMAIN = "api_domain"
+
+# Ma Protection specific
+CONF_USERNAME = "username"
+CONF_SITE_ID = "site_id"
+# Optional Keycloak client secret. The "nx-api" client is treated as public
+# (no secret) unless the user supplies one.
+CONF_CLIENT_SECRET = "client_secret"
+# Stable per-install identifier sent as the "phoneId" header. Generated once
+# and persisted so the backend keeps recognising this Home Assistant install.
+CONF_PHONE_ID = "phone_id"
+# Persisted OAuth refresh token: lets setup resume without re-sending the
+# password on every restart.
+CONF_REFRESH_TOKEN = "refresh_token"
